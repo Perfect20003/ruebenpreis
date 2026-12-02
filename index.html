@@ -1635,7 +1635,9 @@ datenLaden().then(liveMitternacht);
     if (gemerkt && Date.now() - gemerkt.ts < SP_FRISCH) { spielerMalen(gemerkt, true); return; }   // gerade erst geladen: Kontingent sparen
     if (gespeichert) spielerMalen(gespeichert, null);
     let j = null;
-    try { const r = await fetch('https://api.cytooxien.de/user/' + encodeURIComponent(name)); if (r.ok) j = await r.json(); } catch (e) {}
+    // Ueber die feste Spieler-ID fragen, wenn bekannt - so klappt es auch nach einer Umbenennung
+    const sid = (zeile && zeile[16]) || (gemerkt && gemerkt.id) || null;
+    try { const r = await fetch('https://api.cytooxien.de/user/' + encodeURIComponent(sid || name)); if (r.ok) j = await r.json(); } catch (e) {}
     if (ov.style.display !== 'flex') return;
     if (j) { const d = { ...ausApi(j), ts: Date.now() }; spMerken(k, d); spielerMalen(d, true); }
     else if (gespeichert) spielerMalen(gespeichert, false);
