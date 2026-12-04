@@ -21,7 +21,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://ruebenpreis-discord.ruebenpreis.workers.dev/bild?v=1796338800955">
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+  /* Keine Google Fonts mehr: Inter nur, wenn lokal installiert, sonst die Systemschrift (keine Verbindung zu Google). */
 
   :root {
     --bg: #0f1117;
@@ -36,7 +36,7 @@
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
-    font-family: 'Inter', sans-serif;
+    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
     background-color: var(--bg);
     color: var(--text);
     min-height: 100vh;
@@ -502,7 +502,8 @@
   <span>Preise von Cytooxien</span><span class="fuss-strich">|</span>
   <span>Made by <a class="fuss-link" href="https://discord.com/users/391316333800718341" target="_blank" rel="noopener" title="Perfect2003 auf Discord schreiben">Perfect2003</a></span><span class="fuss-strich">|</span>
   <a class="fuss-link" href="https://github.com/perfect20003/ruebenpreis" target="_blank" rel="noopener">GitHub Repository</a><span class="fuss-strich">|</span>
-  <button id="btnNameAendern" class="fuss-link">Namen angeben/ändern</button>
+  <button id="btnNameAendern" class="fuss-link">Namen angeben/ändern</button><span class="fuss-strich">|</span>
+  <a class="fuss-link" href="datenschutz.html">Datenschutz</a>
 </footer>
 
 <!-- Vollbild-Verlauf -->
@@ -1450,7 +1451,9 @@ document.getElementById('besteListe').addEventListener('click', (e) => {
 function tippZeilen(sortiert, echt) {
   const geraeteZahl = {};
   for (const x of sortiert) if (x.geraet) geraeteZahl[x.geraet] = (geraeteZahl[x.geraet] || 0) + 1;
-  const meinGeraet = geraetId();
+  // nur lesen, nicht anlegen: eine Geraete-ID entsteht erst, wenn man selbst tippt
+  let meinGeraet = null;
+  try { meinGeraet = localStorage.getItem('preis_geraet'); } catch (e) {}
   return sortiert.map((x, i) => {
     const abw = echt != null ? (x.tipp - echt) / echt * 100 : null;
     const doppelt = x.geraet && geraeteZahl[x.geraet] > 1;
@@ -1938,33 +1941,14 @@ async function besuchZaehlen() {
   if (besuchGezaehlt) return;
   besuchGezaehlt = true;
   try { if (localStorage.getItem('preis_chef') === '1') return; } catch (e) {}
-  const name = gespeicherterName().slice(0, 24);
-  // Neu laden innerhalb von 30 Minuten ist kein neuer Besuch: denselben Eintrag weiterfuehren
-  try {
-    const alt = JSON.parse(localStorage.getItem('preis_besuch') || 'null');
-    if (alt && alt.id && alt.name === name && Date.now() - alt.letzt < 30 * 60000) {
-      dauerMessen(doc(db, 'preisBesuche', alt.id), alt.dauer || 0);
-      herkunft(); // nur ?von= aus der Adresse nehmen
-      return;
-    }
-  } catch (e) {}
-  // Wiedererkennung: wie oft war dieser Browser schon da, und wann zuletzt
-  let nr = 1, vorher = 0;
-  try {
-    nr = (parseInt(localStorage.getItem('preis_besuch_nr') || '0', 10) || 0) + 1;
-    vorher = parseInt(localStorage.getItem('preis_zuletzt') || '0', 10) || 0;
-    localStorage.setItem('preis_besuch_nr', String(nr));
-    localStorage.setItem('preis_zuletzt', String(Date.now()));
-  } catch (e) {}
+  // Anonym: kein Name, keine Geraete-ID, keine Wiedererkennung, nichts im Browser gespeichert.
+  // Nur Zeit, grobe Geraeteart (Handy/Tablet/PC + Browser), Herkunft und Verweildauer.
+  // name/geraet bleiben als leere Felder drin, damit die bisherigen Firestore-Regeln passen.
+  try { ['preis_besuch', 'preis_besuch_nr', 'preis_zuletzt'].forEach(k => localStorage.removeItem(k)); } catch (e) {} // alte Zaehler-Eintraege aufraeumen
   const von = herkunft();
-  const genau = await geraetGenau();
-  const info = (geraetText() + (genau ? ' · ' + genau : '')).slice(0, 60);
-  const basis = { name, geraet: geraetId(), info: geraetText(), zeit: serverTimestamp() };
-  const mehr = { ...basis, info, nr, ...(vorher ? { vorher } : {}), ...(von ? { von } : {}) };
+  const daten = { name: '', geraet: '', info: geraetText(), zeit: serverTimestamp(), ...(von ? { von } : {}) };
   try {
-    // Erst mit allen Angaben; lehnen die Firestore-Regeln das ab (noch alte Regeln), dann wie bisher
-    const ref = await addDoc(besucheRef, mehr).catch(() => addDoc(besucheRef, basis));
-    try { localStorage.setItem('preis_besuch', JSON.stringify({ id: ref.id, name, dauer: 0, letzt: Date.now() })); } catch (e) {}
+    const ref = await addDoc(besucheRef, daten);
     dauerMessen(ref, 0);
   } catch (e) { console.warn('Besuch nicht gezählt:', e.message); }
 }
@@ -1974,7 +1958,7 @@ async function besuchZaehlen() {
 function dauerMessen(ref, basis) {
   // basis = Sekunden, die beim selben Besuch vor dem Neuladen schon gemeldet waren
   let sichtbar = (basis || 0) * 1000, seit = document.visibilityState === 'visible' ? Date.now() : 0, gemeldet = basis || 0, letzteMeldung = Date.now();
-  const merken = () => { try { const a = JSON.parse(localStorage.getItem('preis_besuch') || 'null'); if (a && a.id === ref.id) { a.dauer = gemeldet; a.letzt = Date.now(); localStorage.setItem('preis_besuch', JSON.stringify(a)); } } catch (e) {} };
+  const merken = () => {}; // nichts mehr im Browser speichern (anonyme Statistik)
   const sekunden = () => Math.floor((sichtbar + (seit ? Date.now() - seit : 0)) / 1000);
   const melden = () => {
     const s = Math.min(sekunden(), 10800);
@@ -2008,15 +1992,16 @@ function renderBesucher(snap) {
   snap.forEach(d => {
     const x = d.data();
     const z = x.zeit && x.zeit.toMillis ? x.zeit.toMillis() : 0;
-    const key = x.name ? 'n:' + x.name.toLowerCase() : 'g:' + x.geraet;
-    const g = gruppen.get(key) || { name: x.name || '', geraet: x.geraet, info: x.info || '', anzahl: 0, zuletzt: 0, zuerst: Infinity, dauer: 0, mitDauer: 0 };
+    // alte Eintraege: nach Name/Geraet; neue anonyme: nach Geraeteart + Herkunft zusammengefasst
+    const key = x.name ? 'n:' + x.name.toLowerCase() : x.geraet ? 'g:' + x.geraet : 'a:' + (x.info || '') + '|' + (x.von || '');
+    const g = gruppen.get(key) || { name: x.name || '', geraet: x.geraet || (x.von ? 'über ' + x.von : 'anonym'), info: x.info || '', anzahl: 0, zuletzt: 0, zuerst: Infinity, dauer: 0, mitDauer: 0 };
     g.anzahl++; if (x.dauer > 0) { g.dauer += x.dauer; g.mitDauer++; } if (z > g.zuletzt) { g.zuletzt = z; g.info = x.info || g.info; } if (z && z < g.zuerst) g.zuerst = z;
     gruppen.set(key, g);
   });
   const liste = [...gruppen.values()].sort((a, b) => b.zuletzt - a.zuletzt);
   const dt = (ms) => ms && isFinite(ms) ? new Date(ms).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '–';
   document.getElementById('besucherSumme').textContent =
-    `${snap.size} Besuche · ${liste.filter(g => g.name).length} mit Namen · ${liste.filter(g => !g.name).length} anonyme Geräte`;
+    `${snap.size} Besuche · ${liste.filter(g => g.name).length} mit Namen · ${liste.filter(g => !g.name).length} anonyme Gruppen`;
   document.getElementById('besucherListe').innerHTML = liste.length ? liste.map(g => `<tr>
       <td>${g.name ? esc(g.name) : `<span style="color:var(--muted)">anonym (${esc(g.geraet)})</span>`}</td>
       <td class="zahl">${g.anzahl}</td>
