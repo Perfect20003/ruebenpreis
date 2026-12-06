@@ -166,7 +166,13 @@
   body.chef section.nur-chef { display: flex; }
 
   .history-body { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; }
-  @media (max-width: 700px) { .history-body { grid-template-columns: 1fr; } }
+  @media (max-width: 700px) { .history-body { grid-template-columns: minmax(0, 1fr); } }
+  .history-body > * { min-width: 0; }
+  @media (max-width: 500px) {
+    .tipp-form input { flex: 1 1 120px; width: auto !important; min-width: 0; }
+    .tipp-liste li { gap: 5px; }
+    .serie-lang { display: none; }
+  }
 
   .history-list {
     list-style: none; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
@@ -1186,7 +1192,7 @@ function serie(name) {
   while (s.has(tag)) { n++; tag -= 864e5; }
   return n;
 }
-const serieText = (n) => n >= 2 ? `<span class="serie" title="${n} Tage in Folge getippt">${n} Tage in Folge</span>` : '';
+const serieText = (n) => n >= 2 ? `<span class="serie" title="${n} Tage in Folge getippt">${n} Tage<span class="serie-lang"> in Folge</span></span>` : '';
 
 // Nur fuer dich: alle Tipps aller Tage -> wer wie oft getippt hat und wie oft er die Krone hatte.
 let alleTipps = [];
@@ -1459,7 +1465,7 @@ function tippZeilen(sortiert, echt) {
     const doppelt = x.geraet && geraeteZahl[x.geraet] > 1;
     return `<li${x.geraet === meinGeraet ? ' class="eigener" title="Dein Tipp"' : ''}>
       <span style="width:18px;color:${i === 0 && echt != null ? 'var(--gold)' : 'var(--muted)'};font-weight:700;">${echt != null ? (i + 1) + '.' : ''}</span>
-      <span style="color:#fff;font-weight:600;overflow:hidden;text-overflow:ellipsis;">${esc(x.name)}</span>${serieText(serie(x.name))}
+      <span style="color:#fff;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">${esc(x.name)}</span>${serieText(serie(x.name))}
       ${istChef && x.geraet ? `<span title="Gerät${doppelt ? ' - mehrere Tipps vom selben Gerät!' : ''}" style="font-size:0.7rem;color:${doppelt ? 'var(--warning)' : 'var(--muted)'};font-weight:${doppelt ? 700 : 400}">${esc(x.geraet)}${doppelt ? ' ⚠' : ''}</span>` : ''}
       <span class="history-price" style="margin-left:auto">${fmt(x.tipp)} <img src="${ICON_COIN}" class="coin-icon" alt=""></span>
       ${abw != null ? `<span class="history-change" style="color:var(--muted);min-width:52px;text-align:right">${abw > 0 ? '+' : ''}${abw.toLocaleString('de-DE', { maximumFractionDigits: 1 })}%</span>` : ''}
