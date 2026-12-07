@@ -472,6 +472,18 @@
         <tbody id="tipperListe"><tr><td colspan="6" style="color:var(--muted)">Lade…</td></tr></tbody>
       </table>
     </div>
+    <div style="margin-top:14px;border-top:1px solid rgba(255,255,255,0.08);padding-top:12px;">
+      <p style="font-weight:600;margin:0 0 6px;">Tipps verwalten <span style="color:var(--muted);font-weight:400;font-size:0.8rem;">(Eintragen geht auch nach der Frist)</span></p>
+      <div class="tipp-form" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+        <input id="chefTippTag" type="date" style="min-width:0" aria-label="Tag">
+        <input id="chefTippName" type="text" placeholder="Minecraft-Name" maxlength="16" autocomplete="off" style="min-width:0;flex:1 1 120px" aria-label="Name">
+        <input id="chefTippPreis" type="text" inputmode="numeric" placeholder="Preis" autocomplete="off" style="min-width:0;flex:1 1 100px" aria-label="Preis">
+        <button class="btn-clear-history" id="btnChefTipp">Eintragen</button>
+      </div>
+      <p id="chefTippMeldung" style="font-size:0.82rem;margin:6px 0 0;min-height:1em;"></p>
+      <p id="chefTippTitel" style="font-size:0.85rem;color:var(--muted);margin:10px 0 4px;"></p>
+      <ul class="history-list tipp-liste" id="chefTippListe" style="max-height:300px;overflow-y:auto;"></ul>
+    </div>
   </section>
 
   <section class="history-panel nur-chef klapp zu" id="panelModNutzer" style="flex-direction:column;">
@@ -896,13 +908,15 @@ const DATEN_URL = 'https://ruebenpreis-discord.ruebenpreis.workers.dev/daten';
 const sync = document.getElementById('syncStatus'), syncLabel = document.getElementById('syncLabel');
 const zeitObj = (ms) => ({ toMillis: () => ms });
 const geloescht = new Set();           // von dir gerade geloescht (bis der Worker es auch merkt)
+const erzwungen = new Map();           // von dir im Leitstand eingetragene Tipps bis heute (bis der Worker sie auch hat)
 let datenStand = null, datenTag = 0, ersatzGeladen = false;
 function datenUebernehmen(j) {
   eintraegeAsc = j.preise.filter(e => typeof e[1] === 'number' && typeof e[2] === 'number' && !geloescht.has(e[0]))
     .map(e => ({ _id: e[0], price: e[1], timestamp: e[2], sender: e[3] || undefined, uuid: e[4] || undefined }))
     .sort((a, b) => a.timestamp - b.timestamp);
-  vergangeneTipps = j.tipps.filter(t => t[1] && !geloescht.has(t[0]))
-    .map(t => ({ _id: t[0], name: t[1], tagMs: t[2], tipp: t[3], zeit: zeitObj(t[4] || 0) }));
+  vergangeneTipps = j.tipps.filter(t => t[1] && !geloescht.has(t[0]) && !erzwungen.has(t[0]))
+    .map(t => ({ _id: t[0], name: t[1], tagMs: t[2], tipp: t[3], zeit: zeitObj(t[4] || 0) }))
+    .concat([...erzwungen.values()]);
   extrasEinmischen();
 }
 // Um Mitternacht (23:58-00:10 Berlin) kommt der neue Preis: dann alle 10 s nachsehen, sonst jede Minute
@@ -1546,6 +1560,73 @@ document.getElementById('btnTipp').addEventListener('click', async () => {
       : 'Tipp konnte nicht gespeichert werden.');
   }
 });
+// ---- Leitstand: Tipps fuer jeden Tag ansehen, loeschen und (auch nach der Frist) eintragen ----
+const chefTag = document.getElementById('chefTippTag');
+const chefPreis = document.getElementById('chefTippPreis');
+const chefMeldung = (txt, ok) => { const m = document.getElementById('chefTippMeldung'); m.textContent = txt; m.style.color = ok ? 'var(--accent)' : 'var(--warning)'; };
+const tagStrVon = (ms) => new Date(ms).toISOString().slice(0, 10);
+chefTag.value = tagStrVon(heuteMs() + 864e5);
+chefPreis.addEventListener('input', () => { const p = parsePreis(chefPreis.value); chefPreis.value = p ? fmt(p) : ''; });
+async function chefTagLaden() {
+  if (!istChef || !chefTag.value) return;
+  const tag = tagMsVon(chefTag.value);
+  const titel = document.getElementById('chefTippTitel'), ul = document.getElementById('chefTippListe');
+  try {
+    const snap = await getDocs(query(tippsRef, where('tagMs', '==', tag)));
+    const l = []; snap.forEach(d => { const x = d.data(); if (x.name && x.tipp > 0) l.push({ ...x, _id: d.id }); });
+    const zeit = (x) => x.zeit && x.zeit.toMillis ? x.zeit.toMillis() : 0;
+    l.sort((a, b) => zeit(a) - zeit(b));
+    titel.textContent = `Tipps für ${new Date(tag).toLocaleDateString('de-DE', { timeZone: 'UTC', weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })}: ${l.length}`;
+    ul.innerHTML = l.length ? l.map(x => `<li>
+        <span style="color:#fff;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">${esc(x.name)}</span>
+        ${x.geraet ? `<span style="font-size:0.7rem;color:var(--muted)">${esc(x.geraet)}</span>` : ''}
+        <span class="history-price" style="margin-left:auto">${fmt(x.tipp)} <img src="${ICON_COIN}" class="coin-icon" alt=""></span>
+        <span style="font-size:0.72rem;color:var(--muted);min-width:42px;text-align:right">${zeit(x) ? new Date(zeit(x)).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : ''}</span>
+        <button class="history-delete-btn" data-chef-tipp="${esc(x._id)}" title="Tipp löschen" aria-label="Tipp löschen">✕</button>
+      </li>`).join('') : '<li class="history-empty">Keine Tipps für diesen Tag.</li>';
+    ul.querySelectorAll('[data-chef-tipp]').forEach(b => b.addEventListener('click', async () => {
+      const id = b.dataset.chefTipp;
+      if (!istChef || !confirm('Diesen Tipp löschen?')) return;
+      try {
+        await deleteDoc(doc(db, 'preisTipps', id));
+        geloescht.add(id); erzwungen.delete(id);
+        vergangeneTipps = vergangeneTipps.filter(x => x._id !== id);
+        tippsMorgenChef = tippsMorgenChef.filter(x => x._id !== id);
+        tippAbosPruefen(); renderTipps(); renderTipper(); chefTagLaden();
+        chefMeldung('Tipp gelöscht.', true);
+      } catch (err) { chefMeldung('Löschen fehlgeschlagen: ' + err.message); }
+    }));
+  } catch (err) { titel.textContent = 'Fehler: ' + err.message; ul.innerHTML = ''; }
+}
+chefTag.addEventListener('change', chefTagLaden);
+document.getElementById('btnChefTipp').addEventListener('click', async () => {
+  if (!istChef) return;
+  const name = document.getElementById('chefTippName').value.trim();
+  const preis = parsePreis(chefPreis.value);
+  if (!chefTag.value) return chefMeldung('Bitte einen Tag wählen.');
+  if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) return chefMeldung('Bitte einen Minecraft-Namen eingeben (3–16 Zeichen).');
+  if (!(preis > 0) || preis >= 100000000) return chefMeldung('Bitte einen gültigen Preis eingeben.');
+  const tagMs = tagMsVon(chefTag.value);
+  const id = tagMs + '_' + name.toLowerCase();
+  try {
+    // setDoc ueberschreibt einen vorhandenen Tipp dieses Namens fuer den Tag
+    await setDoc(doc(db, 'preisTipps', id), { name, tipp: preis, tagMs, zeit: serverTimestamp(), geraet: 'leitstand' });
+    geloescht.delete(id);
+    const eintrag = { _id: id, name, tagMs, tipp: preis, zeit: zeitObj(Date.now()), geraet: 'leitstand' };
+    if (tagMs <= heuteMs()) {
+      erzwungen.set(id, eintrag);
+      vergangeneTipps = vergangeneTipps.filter(x => x._id !== id).concat([eintrag]);
+    }
+    tippAbosPruefen(); renderTipps(); renderTipper(); chefTagLaden();
+    chefPreis.value = '';
+    chefMeldung(`Eingetragen: ${name} – ${fmt(preis)}.`, true);
+  } catch (err) {
+    chefMeldung(err.code === 'permission-denied'
+      ? 'Abgelehnt – sind die neuen Firestore-Regeln schon eingespielt?' : 'Fehler: ' + err.message);
+  }
+});
+document.querySelector('#panelTipper .klapp-titel').addEventListener('click', () => setTimeout(chefTagLaden, 0));
+
 // Eigenen Tipp von heute anzeigen (gespeichert im Browser)
 try {
   const eig = localStorage.getItem('preis_tipp_' + (heuteMs() + 864e5));
