@@ -395,7 +395,7 @@
     </div>
     <div class="history-body">
       <div>
-        <p class="prog-klein" style="font-size:0.85rem;margin-bottom:10px;">Was wird der Rübenpreis <b id="tippTag" style="color:#fff">morgen</b>? Wer am nächsten dran ist, bekommt oben die Krone. Ein Tipp pro Person, Abgabe bis kurz vor Mitternacht.</p>
+        <p class="prog-klein" style="font-size:0.85rem;margin-bottom:10px;">Was wird der Rübenpreis <b id="tippTag" style="color:#fff">morgen</b>? Wer am nächsten dran ist, bekommt oben die Krone. Ein Tipp pro Person, Abgabe bis 23:58 Uhr.</p>
         <div class="tipp-form">
           <input type="text" id="tippName" maxlength="16" placeholder="Minecraft-Name" autocomplete="nickname" style="width:170px">
           <input type="text" id="tippPreis" inputmode="numeric" placeholder="Dein Tipp" style="width:150px">
@@ -1524,6 +1524,10 @@ document.getElementById('btnTipp').addEventListener('click', async () => {
   const preis = parsePreis(tippPreis.value);
   if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) return meldung('Bitte deinen Minecraft-Namen eingeben (3–16 Zeichen).');
   if (!(preis > 0) || preis >= 100000000) return meldung('Bitte einen gültigen Preis eingeben.');
+  // Abgabe bis 23:58 Uhr Berliner Zeit (wie in den Firestore-Regeln)
+  const [bh, bm] = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .format(new Date()).split(':').map(Number);
+  if (bh === 23 && bm >= 58) return meldung('Die Abgabe für morgen ist vorbei (bis 23:58 Uhr). Ab Mitternacht kannst du für den nächsten Tag tippen.');
   const tagMs = heuteMs() + 864e5;
   let schon = null;
   try { schon = localStorage.getItem('preis_tipp_' + tagMs); } catch (e) {}
@@ -1538,7 +1542,7 @@ document.getElementById('btnTipp').addEventListener('click', async () => {
     tippAbosPruefen(); renderTipps();
   } catch (err) {
     meldung(err.code === 'permission-denied'
-      ? 'Für diesen Namen gibt es schon einen Tipp für morgen (oder die Abgabe ist vorbei).'
+      ? 'Für diesen Namen gibt es schon einen Tipp für morgen (oder die Abgabe um 23:58 Uhr ist vorbei).'
       : 'Tipp konnte nicht gespeichert werden.');
   }
 });
