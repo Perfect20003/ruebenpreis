@@ -428,8 +428,11 @@
     </div>
     <div class="rl-tabs" role="tablist">
       <button class="rl-tab aktiv" data-art="2" role="tab" aria-selected="true">Gesamt</button>
+      <button class="rl-tab" data-art="3" role="tab" aria-selected="false">Diesen Monat</button>
       <button class="rl-tab" data-art="4" role="tab" aria-selected="false">Letzter Monat</button>
+      <button class="rl-tab" data-art="5" role="tab" aria-selected="false">Diese Woche</button>
       <button class="rl-tab" data-art="6" role="tab" aria-selected="false">Letzte Woche</button>
+      <button class="rl-tab" data-art="70" role="tab" aria-selected="false">Letzte 7 Tage</button>
       <button class="rl-tab" data-art="1" role="tab" aria-selected="false">Höchster Verkauf</button>
       <input type="search" id="rlSuche" placeholder="Name suchen" maxlength="16" autocomplete="off">
     </div>
@@ -1642,14 +1645,66 @@ datenLaden().then(liveMitternacht);
   let daten = null, art = 2, alle = false;
   const liste = document.getElementById('rlListe'), mehr = document.getElementById('rlMehr'), suche = document.getElementById('rlSuche');
   const ich = () => { try { return (localStorage.getItem('preis_name') || document.getElementById('tippName').value || '').toLowerCase(); } catch (e) { return ''; } };
+  // Zeitraeume wie bei Cytooxien (Berliner Zeit): Monat ab dem 1., Woche ab Montag 0 Uhr.
+  // Wurde ein Spieler zuletzt VOR dem Wechsel abgefragt, gehoert sein "dieser Monat/diese Woche" schon zum letzten Zeitraum.
+  const berlin = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' }));
+  const versatz = () => berlin().getTime() - Date.now();   // Berlin-Wanduhr minus echte Zeit
+  function grenzen() {
+    const b = berlin();
+    const monat = new Date(b.getFullYear(), b.getMonth(), 1);
+    const woche = new Date(b.getFullYear(), b.getMonth(), b.getDate() - ((b.getDay() + 6) % 7));
+    return { b, monat, woche, monatMs: monat.getTime() - versatz(), wocheMs: woche.getTime() - versatz() };
+  }
+  function wert(s, a) {
+    const ts = s[8] || 0, g = grenzen();
+    const z = (x) => typeof x === 'number' ? x : null;
+    if (a === 3) return ts && ts < g.monatMs ? null : z(s[3]);
+    if (a === 4) return ts && ts < g.monatMs ? z(s[3]) : z(s[4]);
+    if (a === 5) return ts && ts < g.wocheMs ? null : z(s[5]);
+    if (a === 6) return ts && ts < g.wocheMs ? z(s[5]) : z(s[6]);
+    if (a === 70) return sieben(s);
+    return z(s[a]);
+  }
+  // Letzte 7 Tage = heute bisher + die 6 Tage davor (Tageswerte merkt sich der Worker, Index 18/19).
+  const heuteTagMs = () => { const b = berlin(); return Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()); };
+  const tagVon = (ms) => { const d = new Date(new Date(ms).toLocaleString('en-US', { timeZone: 'Europe/Berlin' })); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); };
+  function sieben(s) {
+    const v = s[18];
+    if (!v || typeof v !== 'object') return null;
+    const h = heuteTagMs();
+    let summe = s[8] && tagVon(s[8]) === h ? (s[19] || 0) : 0;
+    for (let i = 1; i <= 6; i++) summe += v[h - i * 864e5] || 0;
+    return summe;
+  }
+  // Seit wann der Worker Tageswerte sammelt (fuer den Hinweis, solange noch keine 6 Tage voll sind)
+  function siebenHinweis() {
+    let erster = Infinity;
+    for (const s of (daten && daten.spieler) || []) if (s[18] && typeof s[18] === 'object') for (const t of Object.keys(s[18])) erster = Math.min(erster, +t);
+    const h = heuteTagMs(), voll = erster + 6 * 864e5;
+    if (erster === Infinity) return 'Die Tageswerte werden gerade erst gesammelt.';
+    if (voll <= h) return '';
+    const d = new Date(voll);
+    return 'Noch im Aufbau: vollständig ab ' + String(d.getUTCDate()).padStart(2, '0') + '.' + String(d.getUTCMonth() + 1).padStart(2, '0') + '. (bis dahin fehlen ältere Tage).';
+  }
+  // Zeitraum an die Reiter schreiben, z.B. "Letzte Woche (08.–14.12.)"
+  (function beschriften() {
+    const g = grenzen(), MON = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+    const tm = (d) => String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.';
+    const plus = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+    const vorMonat = new Date(g.monat.getFullYear(), g.monat.getMonth() - 1, 1);
+    const text = { 3: 'Diesen Monat (' + MON[g.monat.getMonth()] + ')', 4: 'Letzter Monat (' + MON[vorMonat.getMonth()] + ')',
+      5: 'Diese Woche (' + tm(g.woche) + '–' + tm(plus(g.woche, 6)) + ')',
+      6: 'Letzte Woche (' + tm(plus(g.woche, -7)) + '–' + tm(plus(g.woche, -1)) + ')' };
+    document.querySelectorAll('.rl-tab').forEach(b => { if (text[b.dataset.art]) b.textContent = text[b.dataset.art]; });
+  })();
   function zeigen() {
     if (!daten) return;
-    const mitWert = daten.spieler.filter(s => typeof s[art] === 'number');
-    const ohne = daten.spieler.filter(s => typeof s[art] !== 'number');
-    mitWert.sort((a, b) => b[art] - a[art]);
+    const mitWert = daten.spieler.filter(s => typeof wert(s, art) === 'number');
+    const ohne = daten.spieler.filter(s => typeof wert(s, art) !== 'number');
+    mitWert.sort((a, b) => wert(b, art) - wert(a, art));
     // Platz wie im Spiel: gleicher Wert = gleicher Platz
     let platz = 0, vorher = null;
-    const zeilen = mitWert.map((s, i) => { if (s[art] !== vorher) { platz = i + 1; vorher = s[art]; } return { s, platz }; })
+    const zeilen = mitWert.map((s, i) => { const w = wert(s, art); if (w !== vorher) { platz = i + 1; vorher = w; } return { s, platz }; })
       .concat(ohne.map(s => ({ s, platz: null })));
     const q = suche.value.trim().toLowerCase(), meinName = ich();
     let sicht = q ? zeilen.filter(z => z.s[0].toLowerCase().includes(q)) : zeilen;
@@ -1658,9 +1713,13 @@ datenLaden().then(liveMitternacht);
     liste.innerHTML = sicht.length ? sicht.map(({ s, platz }) =>
       `<li${meinName && s[0].toLowerCase() === meinName ? ' class="ich"' : ''}><span class="rl-platz">${platz ? platz + '.' : '–'}</span>` +
       `<button class="rl-name" data-name="${esc(s[0])}" title="Statistik anzeigen">${esc(s[0])}</button>` +
-      (typeof s[art] === 'number' ? `<span class="rl-wert">${fmt(s[art])}</span>` : `<span class="rl-wert leer">noch nicht abgefragt</span>`) + `</li>`).join('')
+      (typeof wert(s, art) === 'number' ? `<span class="rl-wert">${fmt(wert(s, art))}</span>` : `<span class="rl-wert leer">noch nicht abgefragt</span>`) + `</li>`).join('')
       : '<li class="history-empty">Niemand gefunden.</li>';
     mehr.hidden = !!q || gesamt <= 10;
+    let hw = document.getElementById('rlHinweis');
+    if (!hw) { hw = document.createElement('p'); hw.id = 'rlHinweis'; hw.style.cssText = 'font-size:0.75rem;color:var(--muted);margin:4px 0 8px'; liste.parentNode.insertBefore(hw, liste); }
+    const t = art === 70 ? siebenHinweis() : '';
+    hw.textContent = t; hw.hidden = !t;
     mehr.textContent = alle ? 'Weniger anzeigen' : `Alle ${gesamt} anzeigen`;
   }
   document.querySelectorAll('.rl-tab').forEach(b => b.addEventListener('click', () => {
