@@ -244,6 +244,9 @@
   }
   .chart-tooltip .tooltip-price { font-weight: 700; color: var(--gold); display: flex; align-items: center; gap: 4px; }
 
+  .chart-tooltip .tooltip-tipp { border-top: 1px solid var(--border); padding-top: 4px; }
+  .chart-tooltip .tooltip-tipp b { color: var(--gold); }
+
   /* Besucher (nur fuer Perfect2003) */
   .rl-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center; }
   .rl-tab { background: #1f2431; color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
@@ -795,6 +798,13 @@ function renderChart(asc) {
   if (vollOffen) { renderChartIn(asc, 'vollChart', 'vollEmpty', 'vollTooltip', vollHoehe()); renderVollListe(); }
 }
 
+// Tipps des Namens, der im Tippfeld steht: Tag -> Tipp. Leer, wenn der Name nie getippt hat.
+function tippsVomNamen() {
+  const k = document.getElementById('tippName').value.trim().toLowerCase(), m = new Map();
+  if (k) for (const x of vergangeneTipps) if (x.tipp > 0 && x.name.toLowerCase() === k) m.set(x.tagMs, x);
+  return m;
+}
+
 function renderChartIn(asc, svgId, leerId, tipId, H) {
   const svg = document.getElementById(svgId);
   const leer = document.getElementById(leerId);
@@ -803,6 +813,8 @@ function renderChartIn(asc, svgId, leerId, tipId, H) {
   if (!asc.length) { svg.innerHTML = ''; leer.textContent = 'Noch keine Preise erfasst.'; leer.style.display = 'flex'; return; }
   leer.style.display = 'none';
 
+  const meine = tippsVomNamen();
+  const tippAn = asc.map(e => meine.get(tagMsVon(berlinTag(e.timestamp))) || null);
   const PT = 14, PB = 28, PR = 12;
   const W = svg.getBoundingClientRect().width || 600;
   const preise = asc.map(e => e.price);
@@ -848,8 +860,10 @@ function renderChartIn(asc, svgId, leerId, tipId, H) {
     const i = parseInt(c.dataset.index, 10), p = pts[i], vor = i > 0 ? pts[i - 1] : null;
     const datum = new Date(p.e.timestamp).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
     const pos = (evt) => { const r = wrap.getBoundingClientRect(); tooltip.style.left = (evt.clientX - r.left) + 'px'; tooltip.style.top = (evt.clientY - r.top) + 'px'; };
+    const t = tippAn[i], ab = t ? (t.tipp - p.e.price) / p.e.price * 100 : 0;
+    const tippZeile = t ? `<span class="tooltip-tipp">Tipp von ${esc(t.name)}: <b>${fmt(t.tipp)}</b> (${ab > 0 ? '+' : ''}${ab.toLocaleString('de-DE', { maximumFractionDigits: 1 })} %)</span>` : '';
     c.addEventListener('mouseenter', (evt) => {
-      tooltip.innerHTML = `<span>${datum}</span><span class="tooltip-price">${fmt(p.e.price)} <img src="${ICON_COIN}" class="coin-icon" alt=""></span>${aenderungHtml(p.e.price, vor ? vor.e.price : 0)}`;
+      tooltip.innerHTML = `<span>${datum}</span><span class="tooltip-price">${fmt(p.e.price)} <img src="${ICON_COIN}" class="coin-icon" alt=""></span>${aenderungHtml(p.e.price, vor ? vor.e.price : 0)}${tippZeile}`;
       tooltip.style.display = 'flex'; c.setAttribute('r', '5.5'); pos(evt);
     });
     c.addEventListener('mousemove', pos);
@@ -1534,6 +1548,8 @@ function koenigZeigen(sortiert, echt) {
 
 const tippName = document.getElementById('tippName'), tippPreis = document.getElementById('tippPreis'), tippMeldung = document.getElementById('tippMeldung');
 tippName.value = gespeicherterName();
+let tippNameTimer = null;   // anderer Name im Feld -> dessen Tipps im Diagramm zeigen
+tippName.addEventListener('input', () => { clearTimeout(tippNameTimer); tippNameTimer = setTimeout(() => renderChart(gefiltert()), 250); });
 tippPreis.addEventListener('input', () => { const p = parsePreis(tippPreis.value); tippPreis.value = p ? fmt(p) : ''; });
 const meldung = (txt, ok) => { tippMeldung.textContent = txt; tippMeldung.style.color = ok ? 'var(--accent)' : 'var(--warning)'; };
 document.getElementById('btnTipp').addEventListener('click', async () => {
@@ -2178,7 +2194,7 @@ function hinweisFertig() { hinweis.style.display = 'none'; try { localStorage.se
 document.getElementById('btnNameJa').addEventListener('click', () => {
   const n = nameEingabe.value.trim().replace(/[^A-Za-z0-9_]/g, '').slice(0, 24);
   try { if (n) localStorage.setItem('preis_name', n); else localStorage.removeItem('preis_name'); } catch (e) {}
-  const tf = document.getElementById('tippName'); if (tf && n) tf.value = n;
+  const tf = document.getElementById('tippName'); if (tf && n) { tf.value = n; renderChart(gefiltert()); }
   hinweisFertig();
 });
 nameEingabe.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('btnNameJa').click(); });
