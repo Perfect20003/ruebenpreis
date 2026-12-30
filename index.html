@@ -1314,7 +1314,7 @@ function renderTipps() {
   const morgenSehen = istChef || selbstGetippt();
   document.getElementById('tippMorgenBlock').hidden = !morgenSehen;
   document.getElementById('tippMorgenHinweis').hidden = morgenSehen;
-  const morgen = tippsMorgenChef.slice().sort((a, b) => zeit(a) - zeit(b));
+  const morgen = tippsMorgenChef.slice().sort((a, b) => (b.tipp - a.tipp) || (zeit(a) - zeit(b)));
   document.getElementById('tippMorgenTitel').textContent = `Tipps für morgen – ${morgen.length} abgegeben`;
   document.getElementById('tippListeMorgen').innerHTML = morgen.length ? tippZeilen(morgen, null)
     : '<li class="history-empty">Noch keine Tipps für morgen.</li>';
